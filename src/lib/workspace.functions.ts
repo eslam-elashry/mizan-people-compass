@@ -43,6 +43,24 @@ const leaveSchema = z.object({
 
 function asNumber(value: number | string) { return Number(value); }
 
+function omitUndefined<T extends Record<string, unknown>>(value: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
+}
+
+function normalizeAuditDetails(value: unknown): AuditLog["details"] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  const details: AuditLog["details"] = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (item === null || typeof item === "string" || typeof item === "number" || typeof item === "boolean") {
+      details[key] = item;
+    } else if (Array.isArray(item)) {
+      const strings = item.filter((entry): entry is string => typeof entry === "string");
+      if (strings.length === item.length) details[key] = strings;
+    }
+  }
+  return details;
+}
+
 export const getMyCompanies = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -114,11 +132,11 @@ export const getWorkspace = createServerFn({ method: "GET" })
       leaveRequests: (leaveRequestsResult.data ?? []).map((row) => ({ ...row, days: asNumber(row.days) })) as LeaveRequest[],
       payrollPeriods: (periodsResult.data ?? []) as PayrollPeriod[],
       payrollItems: (itemsResult.data ?? []).map((row) => ({ ...row, base_salary: asNumber(row.base_salary), allowances: asNumber(row.allowances), deductions: asNumber(row.deductions), unpaid_leave_days: asNumber(row.unpaid_leave_days), net_estimate: asNumber(row.net_estimate) })) as PayrollItem[],
-      auditLogs: (auditResult.data ?? []).map((row) => ({ ...row, details: typeof row.details === "object" && row.details !== null && !Array.isArray(row.details) ? row.details : {} })) as AuditLog[],
+      auditLogs: (auditResult.data ?? []).map((row) => ({ ...row, details: normalizeAuditDetails(row.details) })) as AuditLog[],
     };
   });
 
-async function recordAudit(context: { supabase: any; userId: string }, companyId: string, action: string, entityType: string, entityId: string | null, details: Record<string, unknown> = {}) {
+async function recordAudit(context: { supabase: any; userId: string }, companyId: string, action: string, entityType: string, entityId: string | null, details: AuditLog["details"] = {}) {
   await context.supabase.from("audit_logs").insert({ company_id: companyId, actor_id: context.userId, action, entity_type: entityType, entity_id: entityId, details });
 }
 
@@ -126,7 +144,7 @@ export const createEmployee = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ companyId: companyIdSchema, employee: employeeSchema }))
   .handler(async ({ data, context }) => {
-    const { data: employee, error } = await context.supabase.from("employees").insert({ ...data.employee, company_id: data.companyId }).select("id").single();
+    const { data: employee, error } = await context.supabase.from("employees").insert({ ...data.employee, manager_id: data.employee.manager_id ?? null, company_id: data.companyId }).select("id").single();
     if (error) throw new Error(error.code === "23505" ? "Employee code or email already exists" : "Could not add this employee");
     await recordAudit(context, data.companyId, "employee.created", "employee", employee.id, { employee_code: data.employee.employee_code });
     return employee;
@@ -136,7 +154,7 @@ export const editEmployee = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ companyId: companyIdSchema, employeeId: z.string().uuid(), employee: employeeSchema.partial() }))
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase.from("employees").update({ ...data.employee, updated_at: new Date().toISOString() }).eq("id", data.employeeId).eq("company_id", data.companyId);
+    const { error } = await context.supabase.from("employees").update({ ...omitUndefined(data.employee), updated_at: new Date().toISOString() }).eq("id", data.employeeId).eq("company_id", data.companyId);
     if (error) throw new Error("Could not update this employee");
     await recordAudit(context, data.companyId, "employee.updated", "employee", data.employeeId, { fields: Object.keys(data.employee) });
     return { success: true };
@@ -206,7 +224,7 @@ export const updateCompanySettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ companyId: companyIdSchema, company: z.object({ name: z.string().trim().min(2).max(120).optional(), name_ar: z.string().trim().max(120).nullable().optional(), industry: z.string().trim().max(80).optional(), country: z.string().length(2).optional(), timezone: z.string().max(80).optional(), currency: z.string().length(3).optional(), workday_start: z.string().max(8).optional(), workday_end: z.string().max(8).optional() }) }))
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase.from("companies").update({ ...data.company, updated_at: new Date().toISOString() }).eq("id", data.companyId);
+    const { error } = await context.supabase.from("companies").update({ ...omitUndefined(data.company), updated_at: new Date().toISOString() }).eq("id", data.companyId);
     if (error) throw new Error("Could not update company settings");
     await recordAudit(context, data.companyId, "company.updated", "company", data.companyId, { fields: Object.keys(data.company) });
     return { success: true };

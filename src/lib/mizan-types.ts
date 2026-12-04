@@ -129,7 +129,7 @@ export interface AuditLog {
   action: string;
   entity_type: string;
   entity_id: string | null;
-  details: Record<string, unknown>;
+  details: Record<string, string | number | boolean | null | string[]>;
   created_at: string;
 }
 
