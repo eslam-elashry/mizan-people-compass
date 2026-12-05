@@ -134,7 +134,8 @@
     text-rendering: optimizeLegibility;
   }
   [dir="rtl"] { letter-spacing: 0; }
-  [dir="ltr"] { letter-spacing: -0.01em; }
+  [dir="ltr"] { letter-spacing: 0; }
+  * { letter-spacing: 0 !important; }
   ::selection { background: var(--color-accent); color: var(--color-accent-foreground); }
   input, textarea, select, button { font: inherit; }
   input[type="date"], input[type="time"], input[type="month"] { direction: ltr; text-align: start; }

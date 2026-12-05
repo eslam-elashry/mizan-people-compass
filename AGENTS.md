@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Employee demo
+- The root employee screen uses the existing in-memory workspace and a page-scoped language provider; demo additions must not write to the backend.
+- Keep demo employee validation and filtering in the browser-safe employee-demo utility so the form and focused rule tests share the same logic.
