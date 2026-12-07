@@ -133,6 +133,13 @@ export interface AuditLog {
   created_at: string;
 }
 
+export interface CompanyMembership {
+  id: string;
+  name: string;
+  name_ar: string | null;
+  role: Role;
+}
+
 export interface WorkspaceData {
   company: Company;
   role: Role;
@@ -160,6 +167,7 @@ export interface WorkspaceActions {
 export interface WorkspaceContextValue extends WorkspaceData {
   isDemo: boolean;
   isLoading: boolean;
+  isRefreshing: boolean;
   error: string | null;
   actions: WorkspaceActions;
   refresh: () => Promise<void>;

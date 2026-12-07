@@ -18,7 +18,7 @@ export const demoEmployeeSchema = z.object({
   start_date: z.string().date(),
 });
 
-export function validateDemoEmployee(values: Record<string, unknown>, employees: Employee[]) {
+export function validateDemoEmployee(values: Record<string, unknown>, employees: Employee[], excludeEmployeeId?: string) {
   const parsed = demoEmployeeSchema.safeParse(values);
   const errors: Record<string, string> = {};
   if (!parsed.success) {
@@ -28,8 +28,8 @@ export function validateDemoEmployee(values: Record<string, unknown>, employees:
     }
     return { errors, employee: null };
   }
-  if (employees.some((item) => item.employee_code.toLowerCase() === parsed.data.employee_code.toLowerCase())) errors['employee_code'] = "duplicate";
-  if (employees.some((item) => item.email.toLowerCase() === parsed.data.email.toLowerCase())) errors['email'] = "duplicate";
+  if (employees.some((item) => item.id !== excludeEmployeeId && item.employee_code.toLowerCase() === parsed.data.employee_code.toLowerCase())) errors['employee_code'] = "duplicate";
+  if (employees.some((item) => item.id !== excludeEmployeeId && item.email.toLowerCase() === parsed.data.email.toLowerCase())) errors['email'] = "duplicate";
   const employee: EmployeeInput = parsed.data;
   return { errors, employee: Object.keys(errors).length ? null : employee };
 }

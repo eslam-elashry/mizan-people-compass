@@ -13,6 +13,11 @@ describe("Demo employee rules", () => {
   it("requires salary rather than converting an empty value to zero", () => { expect(validateDemoEmployee({ ...valid, base_salary: "" }, employees).employee).toBeNull(); });
   it("rejects duplicate employee codes", () => { expect(validateDemoEmployee({ ...valid, employee_code: "emp-001" }, employees).errors['employee_code']).toBe("duplicate"); });
   it("rejects duplicate email addresses", () => { expect(validateDemoEmployee({ ...valid, email: "OMAR.DEMO@example.invalid" }, employees).errors['email']).toBe("duplicate"); });
+  it("allows an employee to keep their own code and email while editing", () => {
+    const current = employees[0]!;
+    const result = validateDemoEmployee({ ...valid, employee_code: current.employee_code, email: current.email }, employees, current.id);
+    expect(result.employee).not.toBeNull();
+  });
   it("combines search, department, and status", () => {
     expect(filterDemoEmployees(employees, "Salma", "00000000-0000-4000-8000-000000000102", "active").map((item) => item.employee_code)).toEqual(["EMP-002"]);
     expect(filterDemoEmployees(employees, "Salma", "all", "probation")).toHaveLength(0);

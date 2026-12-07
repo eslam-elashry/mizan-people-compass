@@ -29,6 +29,7 @@ use the editor.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
 
-## Employee demo
-- The root employee screen uses the existing in-memory workspace and a page-scoped language provider; demo additions must not write to the backend.
-- Keep demo employee validation and filtering in the browser-safe employee-demo utility so the form and focused rule tests share the same logic.
+## Employee workspace
+- The root employee screen is public SSR with client-side authentication; live records use the authenticated workspace provider, while fictional records appear only after an explicit demo choice.
+- Keep demo employee validation and filtering in the browser-safe employee-demo utility so the shared form and focused rule tests use the same logic.
+- Employee creation and editing remain owner/admin operations; manager and employee screens are read-only to match database policies.

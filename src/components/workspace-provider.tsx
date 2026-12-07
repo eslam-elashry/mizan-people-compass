@@ -62,7 +62,7 @@ function makeDemoActions(setData: React.Dispatch<React.SetStateAction<WorkspaceD
 export function DemoWorkspaceProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<WorkspaceData>(() => createDemoWorkspace());
   const actions = useMemo(() => makeDemoActions(setData), []);
-  const value: WorkspaceContextValue = { ...data, isDemo: true, isLoading: false, error: null, actions, refresh: async () => setData(createDemoWorkspace()) };
+  const value: WorkspaceContextValue = { ...data, isDemo: true, isLoading: false, isRefreshing: false, error: null, actions, refresh: async () => setData(createDemoWorkspace()) };
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }
 
@@ -91,7 +91,7 @@ export function LiveWorkspaceProvider({ companyId, children }: { companyId: stri
 
   const empty = useMemo<WorkspaceData>(() => ({ company: { id: companyId, name: "", name_ar: null, industry: "", country: "EG", timezone: "Africa/Cairo", currency: "EGP", work_week: [], workday_start: "09:00", workday_end: "17:00" }, role: "employee", departments: [], employees: [], attendance: [], leaveTypes: [], leaveRequests: [], payrollPeriods: [], payrollItems: [], auditLogs: [] }), [companyId]);
   const data = query.data ?? empty;
-  const value: WorkspaceContextValue = { ...data, isDemo: false, isLoading: query.isLoading, error: query.error instanceof Error ? query.error.message : null, actions, refresh };
+  const value: WorkspaceContextValue = { ...data, isDemo: false, isLoading: query.isLoading, isRefreshing: query.isRefetching, error: query.error instanceof Error ? query.error.message : null, actions, refresh };
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }
 

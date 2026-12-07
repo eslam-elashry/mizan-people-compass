@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { supabase } from "@/integrations/supabase/client";
 
 function NotFoundComponent() {
   return (
@@ -82,10 +83,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Mizan HR — ميزان HR" },
-      { name: "description", content: "Mizan HR fictional employee management demo." },
+      { name: "description", content: "Arabic-first employee management with saved company workspaces and a clearly labelled fictional demo." },
       { name: "author", content: "Mizan HR" },
       { property: "og:title", content: "Mizan HR — ميزان HR" },
-      { property: "og:description", content: "Arabic-first employee management demo." },
+      { property: "og:description", content: "Arabic-first employee management for company workspaces." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -120,6 +121,22 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const router = useRouter();
+
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
+      if (event === "SIGNED_OUT") {
+        queryClient.removeQueries({ queryKey: ["workspace"] });
+        queryClient.removeQueries({ queryKey: ["my-companies"] });
+        queryClient.setQueryData(["auth-user"], null);
+      } else {
+        void queryClient.invalidateQueries();
+      }
+      void router.invalidate();
+    });
+    return () => subscription.unsubscribe();
+  }, [queryClient, router]);
 
   return (
     <QueryClientProvider client={queryClient}>

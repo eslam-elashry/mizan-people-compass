@@ -144,7 +144,16 @@ export const createEmployee = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ companyId: companyIdSchema, employee: employeeSchema }))
   .handler(async ({ data, context }) => {
-    const { data: employee, error } = await context.supabase.from("employees").insert({ ...data.employee, manager_id: data.employee.manager_id ?? null, company_id: data.companyId }).select("id").single();
+    const { department_id: departmentId, manager_id: managerId } = data.employee;
+    if (departmentId) {
+      const { data: department, error } = await context.supabase.from("departments").select("id").eq("id", departmentId).eq("company_id", data.companyId).maybeSingle();
+      if (error || !department) throw new Error("Selected department is not available in this company");
+    }
+    if (managerId) {
+      const { data: manager, error } = await context.supabase.from("employees").select("id").eq("id", managerId).eq("company_id", data.companyId).maybeSingle();
+      if (error || !manager) throw new Error("Selected manager is not available in this company");
+    }
+    const { data: employee, error } = await context.supabase.from("employees").insert({ ...data.employee, manager_id: managerId ?? null, company_id: data.companyId }).select("id").single();
     if (error) throw new Error(error.code === "23505" ? "Employee code or email already exists" : "Could not add this employee");
     await recordAudit(context, data.companyId, "employee.created", "employee", employee.id, { employee_code: data.employee.employee_code });
     return employee;
@@ -154,8 +163,18 @@ export const editEmployee = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ companyId: companyIdSchema, employeeId: z.string().uuid(), employee: employeeSchema.partial() }))
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase.from("employees").update({ ...omitUndefined(data.employee), updated_at: new Date().toISOString() }).eq("id", data.employeeId).eq("company_id", data.companyId);
-    if (error) throw new Error("Could not update this employee");
+    const { department_id: departmentId, manager_id: managerId } = data.employee;
+    if (managerId === data.employeeId) throw new Error("An employee cannot be their own manager");
+    if (departmentId) {
+      const { data: department, error } = await context.supabase.from("departments").select("id").eq("id", departmentId).eq("company_id", data.companyId).maybeSingle();
+      if (error || !department) throw new Error("Selected department is not available in this company");
+    }
+    if (managerId) {
+      const { data: manager, error } = await context.supabase.from("employees").select("id").eq("id", managerId).eq("company_id", data.companyId).maybeSingle();
+      if (error || !manager) throw new Error("Selected manager is not available in this company");
+    }
+    const { data: updated, error } = await context.supabase.from("employees").update({ ...omitUndefined(data.employee), updated_at: new Date().toISOString() }).eq("id", data.employeeId).eq("company_id", data.companyId).select("id").maybeSingle();
+    if (error || !updated) throw new Error("Could not update this employee");
     await recordAudit(context, data.companyId, "employee.updated", "employee", data.employeeId, { fields: Object.keys(data.employee) });
     return { success: true };
   });
