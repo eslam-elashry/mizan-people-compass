@@ -1,3 +1,13 @@
+export function payrollMonthEnd(month: string): string {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error("Invalid payroll month");
+  const [year, monthNumber] = month.split("-").map(Number);
+  return new Date(Date.UTC(year!, monthNumber!, 0)).toISOString().slice(0, 10);
+}
+
+export function existingPayrollDeductions(items: Array<{ employee_id: string; deductions: number }>, employeeId: string): number {
+  return items.find((item) => item.employee_id === employeeId)?.deductions ?? 0;
+}
+
 export interface PayrollEstimateInput {
   baseSalary: number;
   allowances: number;

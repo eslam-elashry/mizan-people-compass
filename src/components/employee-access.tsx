@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -6,6 +6,7 @@ import { Building2, FlaskConical, Globe2, LogOut } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { getMyCompanies, setupCompany } from "@/lib/workspace.functions";
 import { useI18n } from "@/lib/i18n";
+import { readStoredCompanyId, resolveCompanySelection, storeCompanyId } from "@/lib/access-flow";
 import { Brand } from "./brand";
 import { ErrorState, Field, LoadingState } from "./common";
 import { DemoWorkspaceProvider, LiveWorkspaceProvider } from "./workspace-provider";
@@ -23,6 +24,12 @@ const accessCopy = {
     email: "البريد الإلكتروني",
     password: "كلمة المرور",
     passwordHint: "8 أحرف على الأقل",
+    recoveryTitle: "استعادة كلمة المرور",
+    recoveryDescription: "أدخل بريدك الإلكتروني وسنرسل لك رابطاً لاختيار كلمة مرور جديدة.",
+    forgotPassword: "نسيت كلمة المرور؟",
+    sendRecovery: "إرسال رابط الاستعادة",
+    recoverySentTitle: "تحقق من بريدك الإلكتروني",
+    recoverySentBody: "إذا كان الحساب موجوداً، فستصلك رسالة تحتوي على رابط الاستعادة.",
     signIn: "تسجيل الدخول",
     signUp: "إنشاء حساب",
     noAccount: "ليس لديك حساب؟",
@@ -45,6 +52,9 @@ const accessCopy = {
     country: "الدولة",
     currency: "العملة",
     timezone: "المنطقة الزمنية",
+    workWeek: "أيام العمل الأسبوعية",
+    workdayStart: "بداية يوم العمل",
+    workdayEnd: "نهاية يوم العمل",
     createCompany: "إنشاء الشركة",
     creating: "جارٍ إنشاء الشركة…",
     setupError: "تعذر إنشاء الشركة. راجع البيانات وحاول مرة أخرى.",
@@ -59,6 +69,12 @@ const accessCopy = {
     email: "Email address",
     password: "Password",
     passwordHint: "At least 8 characters",
+    recoveryTitle: "Recover your password",
+    recoveryDescription: "Enter your email and we’ll send you a link to choose a new password.",
+    forgotPassword: "Forgot your password?",
+    sendRecovery: "Send recovery link",
+    recoverySentTitle: "Check your email",
+    recoverySentBody: "If the account exists, you’ll receive an email with a recovery link.",
     signIn: "Sign in",
     signUp: "Create account",
     noAccount: "Don’t have an account?",
@@ -81,6 +97,9 @@ const accessCopy = {
     country: "Country",
     currency: "Currency",
     timezone: "Timezone",
+    workWeek: "Weekly working days",
+    workdayStart: "Workday starts",
+    workdayEnd: "Workday ends",
     createCompany: "Create company",
     creating: "Creating company…",
     setupError: "We couldn’t create the company. Check the details and try again.",
@@ -89,7 +108,7 @@ const accessCopy = {
   },
 } as const;
 
-function AccessShell({ children, accountAction }: { children: ReactNode; accountAction?: ReactNode }) {
+export function AccessShell({ children, accountAction }: { children: ReactNode; accountAction?: ReactNode }) {
   const { dir, locale, toggleLocale, t } = useI18n();
   return <div dir={dir} className="min-h-screen bg-background">
     <header className="border-b border-border bg-card">
@@ -118,10 +137,16 @@ function AuthPanel({ onOpenDemo }: { onOpenDemo: () => void }) {
   const { locale } = useI18n();
   const c = accessCopy[locale];
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<"signIn" | "signUp">("signIn");
+  const [mode, setMode] = useState<"signIn" | "signUp" | "recovery">("signIn");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const [confirmed, setConfirmed] = useState(false);
+  const [notice, setNotice] = useState<"confirm" | "recoverySent" | null>(null);
+
+  function changeMode(nextMode: typeof mode) {
+    setMode(nextMode);
+    setError(false);
+    setNotice(null);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -132,6 +157,16 @@ function AuthPanel({ onOpenDemo }: { onOpenDemo: () => void }) {
     const email = String(values.get("email") ?? "").trim();
     const password = String(values.get("password") ?? "");
     try {
+      if (mode === "recovery") {
+        const { error: recoveryError } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: `${window.location.origin}/reset-password`,
+        });
+        if (recoveryError) throw recoveryError;
+        setNotice("recoverySent");
+        return;
+      }
+
+      let user;
       if (mode === "signUp") {
         const fullName = String(values.get("fullName") ?? "").trim();
         const { data, error: signUpError } = await supabase.auth.signUp({
@@ -141,14 +176,17 @@ function AuthPanel({ onOpenDemo }: { onOpenDemo: () => void }) {
         });
         if (signUpError) throw signUpError;
         if (!data.session) {
-          setConfirmed(true);
+          setNotice("confirm");
           return;
         }
+        user = data.user;
       } else {
-        const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+        const { data, error: signInError } = await supabase.auth.signInWithPassword({ email, password });
         if (signInError) throw signInError;
+        user = data.user;
       }
-      await queryClient.invalidateQueries({ queryKey: ["auth-user"] });
+      queryClient.setQueryData(["auth-user"], user);
+      await queryClient.invalidateQueries({ queryKey: ["my-companies"] });
     } catch {
       setError(true);
     } finally {
@@ -156,23 +194,28 @@ function AuthPanel({ onOpenDemo }: { onOpenDemo: () => void }) {
     }
   }
 
+  const title = mode === "recovery" ? c.recoveryTitle : c.welcome;
+  const description = mode === "recovery" ? c.recoveryDescription : mode === "signIn" ? c.signInDescription : c.signUpDescription;
+  const submitLabel = mode === "recovery" ? c.sendRecovery : c[mode];
+
   return <AccessShell><section className="mx-auto max-w-md rounded-lg border border-border bg-card p-6 shadow-sm sm:p-8">
-    {confirmed ? <div className="text-center">
+    {notice ? <div className="text-center">
       <span className="mx-auto grid size-12 place-items-center rounded-full bg-secondary text-teal"><Building2 className="size-5" /></span>
-      <h1 className="mt-5 text-2xl font-bold">{c.confirmTitle}</h1>
-      <p className="mt-3 text-sm leading-6 text-muted-foreground">{c.confirmBody}</p>
-      <Button className="mt-6" onClick={() => { setConfirmed(false); setMode("signIn"); }}>{c.backToSignIn}</Button>
+      <h1 className="mt-5 text-2xl font-bold">{notice === "confirm" ? c.confirmTitle : c.recoverySentTitle}</h1>
+      <p className="mt-3 text-sm leading-6 text-muted-foreground">{notice === "confirm" ? c.confirmBody : c.recoverySentBody}</p>
+      <Button className="mt-6" onClick={() => changeMode("signIn")}>{c.backToSignIn}</Button>
     </div> : <>
-      <h1 className="text-2xl font-bold">{c.welcome}</h1>
-      <p className="mt-2 text-sm leading-6 text-muted-foreground">{mode === "signIn" ? c.signInDescription : c.signUpDescription}</p>
+      <h1 className="text-2xl font-bold">{title}</h1>
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">{description}</p>
       <form className="mt-6 space-y-4" onSubmit={submit}>
         {mode === "signUp" && <Field label={c.fullName}><Input name="fullName" autoComplete="name" required minLength={2} maxLength={120} /></Field>}
         <Field label={c.email}><Input name="email" type="email" autoComplete="email" required dir="ltr" /></Field>
-        <Field label={c.password} {...(mode === "signUp" ? { hint: c.passwordHint } : {})}><Input name="password" type="password" autoComplete={mode === "signIn" ? "current-password" : "new-password"} required minLength={mode === "signUp" ? 8 : 1} dir="ltr" /></Field>
+        {mode !== "recovery" && <Field label={c.password} {...(mode === "signUp" ? { hint: c.passwordHint } : {})}><Input name="password" type="password" autoComplete={mode === "signIn" ? "current-password" : "new-password"} required minLength={mode === "signUp" ? 8 : 1} dir="ltr" /></Field>}
         {error && <p role="alert" className="text-sm text-destructive">{c.authError}</p>}
-        <Button type="submit" className="w-full" disabled={busy}>{busy ? c.working : c[mode]}</Button>
+        <Button type="submit" className="w-full" disabled={busy}>{busy ? c.working : submitLabel}</Button>
       </form>
-      <button type="button" className="mt-5 w-full text-center text-sm font-medium text-teal hover:underline" onClick={() => { setMode(mode === "signIn" ? "signUp" : "signIn"); setError(false); }}>
+      {mode === "signIn" && <button type="button" className="mt-4 w-full text-center text-sm font-medium text-teal hover:underline" onClick={() => changeMode("recovery")}>{c.forgotPassword}</button>}
+      <button type="button" className="mt-5 w-full text-center text-sm font-medium text-teal hover:underline" onClick={() => changeMode(mode === "signIn" ? "signUp" : "signIn")}>
         {mode === "signIn" ? `${c.noAccount} ${c.signUp}` : `${c.haveAccount} ${c.signIn}`}
       </button>
       <div className="mt-6 border-t border-border pt-5 text-center">
@@ -183,16 +226,31 @@ function AuthPanel({ onOpenDemo }: { onOpenDemo: () => void }) {
   </section></AccessShell>;
 }
 
+const workDays = [
+  { value: "Sunday", ar: "الأحد", en: "Sunday" },
+  { value: "Monday", ar: "الاثنين", en: "Monday" },
+  { value: "Tuesday", ar: "الثلاثاء", en: "Tuesday" },
+  { value: "Wednesday", ar: "الأربعاء", en: "Wednesday" },
+  { value: "Thursday", ar: "الخميس", en: "Thursday" },
+  { value: "Friday", ar: "الجمعة", en: "Friday" },
+  { value: "Saturday", ar: "السبت", en: "Saturday" },
+] as const;
+
 function CompanySetup({ onCreated }: { onCreated: (companyId: string) => Promise<void> }) {
   const { locale } = useI18n();
   const c = accessCopy[locale];
   const setup = useServerFn(setupCompany);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const [selectedDays, setSelectedDays] = useState<Array<(typeof workDays)[number]["value"]>>(["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    if (!selectedDays.length) {
+      setError(true);
+      return;
+    }
     setBusy(true);
     setError(false);
     const values = Object.fromEntries(new FormData(event.currentTarget));
@@ -204,9 +262,9 @@ function CompanySetup({ onCreated }: { onCreated: (companyId: string) => Promise
         country: String(values["country"] ?? "EG"),
         timezone: String(values["timezone"] ?? "Africa/Cairo"),
         currency: String(values["currency"] ?? "EGP"),
-        work_week: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"],
-        workday_start: "09:00",
-        workday_end: "17:00",
+        work_week: selectedDays,
+        workday_start: String(values["workday_start"] ?? "09:00"),
+        workday_end: String(values["workday_end"] ?? "17:00"),
         admin_name: String(values["admin_name"] ?? ""),
       } });
       await onCreated(result.companyId);
@@ -229,7 +287,13 @@ function CompanySetup({ onCreated }: { onCreated: (companyId: string) => Promise
         <Field label={c.country}><Select name="country" defaultValue="EG"><SelectTrigger aria-label={c.country}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="EG">Egypt · مصر</SelectItem><SelectItem value="SA">Saudi Arabia · السعودية</SelectItem><SelectItem value="AE">United Arab Emirates · الإمارات</SelectItem></SelectContent></Select></Field>
         <Field label={c.currency}><Select name="currency" defaultValue="EGP"><SelectTrigger aria-label={c.currency}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="EGP">EGP · ج.م</SelectItem><SelectItem value="SAR">SAR · ر.س</SelectItem><SelectItem value="AED">AED · د.إ</SelectItem></SelectContent></Select></Field>
         <Field label={c.timezone}><Select name="timezone" defaultValue="Africa/Cairo"><SelectTrigger aria-label={c.timezone}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="Africa/Cairo">Cairo · القاهرة</SelectItem><SelectItem value="Asia/Riyadh">Riyadh · الرياض</SelectItem><SelectItem value="Asia/Dubai">Dubai · دبي</SelectItem></SelectContent></Select></Field>
+        <Field label={c.workdayStart}><Input name="workday_start" type="time" defaultValue="09:00" required /></Field>
+        <Field label={c.workdayEnd}><Input name="workday_end" type="time" defaultValue="17:00" required /></Field>
       </div>
+      <fieldset>
+        <legend className="text-sm font-medium">{c.workWeek}</legend>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{workDays.map((day) => <label key={day.value} className="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={selectedDays.includes(day.value)} onChange={() => { setSelectedDays((current) => current.includes(day.value) ? current.filter((item) => item !== day.value) : [...current, day.value]); setError(false); }} />{day[locale]}</label>)}</div>
+      </fieldset>
       {error && <p role="alert" className="text-sm text-destructive">{c.setupError}</p>}
       <Button type="submit" disabled={busy}>{busy ? c.creating : c.createCompany}</Button>
     </form>
@@ -244,6 +308,17 @@ function AuthenticatedEntry({ userId, onOpenDemo }: { userId: string; onOpenDemo
   const [companyId, setCompanyId] = useState<string | null>(null);
   const companiesQuery = useQuery({ queryKey: ["my-companies", userId], queryFn: () => getMyCompanies(), retry: 1 });
 
+  useEffect(() => {
+    const companies = companiesQuery.data ?? [];
+    if (!companies.length) return;
+    setCompanyId((current) => resolveCompanySelection(current ?? readStoredCompanyId(userId), companies));
+  }, [companiesQuery.data, userId]);
+
+  function selectCompany(id: string) {
+    setCompanyId(id);
+    storeCompanyId(userId, id);
+  }
+
   async function signOut() {
     await queryClient.cancelQueries();
     queryClient.clear();
@@ -255,10 +330,14 @@ function AuthenticatedEntry({ userId, onOpenDemo }: { userId: string; onOpenDemo
   if (companiesQuery.isLoading) return <AccessShell><LoadingState /></AccessShell>;
   if (companiesQuery.error) return <DemoFallback onOpenDemo={onOpenDemo} message={c.connectionError} retry={() => { void companiesQuery.refetch(); }} />;
   const companies = companiesQuery.data ?? [];
-  if (!companies.length) return <AccessShell accountAction={<Button variant="ghost" onClick={() => { void signOut(); }}><LogOut />{c.signOut}</Button>}><CompanySetup onCreated={async (id) => { setCompanyId(id); await companiesQuery.refetch(); }} /></AccessShell>;
-  const activeCompanyId = companyId && companies.some((company) => company.id === companyId) ? companyId : companies[0]!.id;
+  if (!companies.length) return <AccessShell accountAction={<Button variant="ghost" onClick={() => { void signOut(); }}><LogOut />{c.signOut}</Button>}><CompanySetup onCreated={async (id) => {
+    const result = await companiesQuery.refetch();
+    if (result.error) throw result.error;
+    selectCompany(id);
+  }} /></AccessShell>;
+  const activeCompanyId = resolveCompanySelection(companyId, companies)!;
   return <LiveWorkspaceProvider companyId={activeCompanyId}>
-    <EmployeeManagement companies={companies} activeCompanyId={activeCompanyId} onCompanyChange={setCompanyId} onSignOut={signOut} onOpenDemo={onOpenDemo} />
+    <EmployeeManagement companies={companies} activeCompanyId={activeCompanyId} onCompanyChange={selectCompany} onSignOut={signOut} onOpenDemo={onOpenDemo} />
   </LiveWorkspaceProvider>;
 }
 

@@ -203,6 +203,10 @@ export function EmployeeManagement({ companies, activeCompanyId, onCompanyChange
       </div>
     </header>
     <main className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-10">
+      {companies && activeCompanyId && onCompanyChange && <div className="mb-6 md:hidden"><Select value={activeCompanyId} onValueChange={onCompanyChange} dir={dir}>
+        <SelectTrigger aria-label={t("company")} className="w-full bg-card shadow-none"><Building2 /><SelectValue /></SelectTrigger>
+        <SelectContent>{companies.map((item) => <SelectItem key={item.id} value={item.id}>{localizedName(locale, item.name, item.name_ar)}</SelectItem>)}</SelectContent>
+      </Select></div>}
       <div className="mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
         <div>
           <div className="mb-3 flex items-center gap-2 text-xs font-medium text-teal"><span className="size-1.5 rounded-full bg-teal" />{isDemo ? c.workspace : c.liveWorkspace}</div>

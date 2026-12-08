@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { calculatePayrollEstimate } from "./payroll";
+import { calculatePayrollEstimate, existingPayrollDeductions, payrollMonthEnd } from "./payroll";
 import type { AttendanceRecord, AuditLog, Company, Department, Employee, LeaveRequest, LeaveType, PayrollItem, PayrollPeriod, Role, WorkspaceData } from "./mizan-types";
 
 const companyIdSchema = z.string().uuid();
@@ -86,7 +86,7 @@ export const setupCompany = createServerFn({ method: "POST" })
     name: z.string().trim().min(2).max(120), name_ar: z.string().trim().max(120),
     industry: z.string().trim().min(2).max(80), country: z.string().length(2),
     timezone: z.string().max(80), currency: z.string().length(3),
-    work_week: z.array(z.string()).min(1).max(7), workday_start: z.string().max(8), workday_end: z.string().max(8),
+    work_week: z.array(z.enum(["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"])).min(1).max(7), workday_start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), workday_end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     admin_name: z.string().trim().min(2).max(120),
   }))
   .handler(async ({ data, context }) => {
@@ -140,6 +140,11 @@ async function recordAudit(context: { supabase: any; userId: string }, companyId
   await context.supabase.from("audit_logs").insert({ company_id: companyId, actor_id: context.userId, action, entity_type: entityType, entity_id: entityId, details });
 }
 
+async function assertEmployeeInCompany(context: { supabase: any }, companyId: string, employeeId: string) {
+  const { data: employee, error } = await context.supabase.from("employees").select("id").eq("id", employeeId).eq("company_id", companyId).maybeSingle();
+  if (error || !employee) throw new Error("Selected employee is not available in this company");
+}
+
 export const createEmployee = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ companyId: companyIdSchema, employee: employeeSchema }))
@@ -184,6 +189,7 @@ export const saveAttendanceRecord = createServerFn({ method: "POST" })
   .inputValidator(z.object({ companyId: companyIdSchema, record: attendanceSchema }))
   .handler(async ({ data, context }) => {
     const record = data.record;
+    await assertEmployeeInCompany(context, data.companyId, record.employee_id);
     const payload = { company_id: data.companyId, employee_id: record.employee_id, work_date: record.work_date, check_in: record.check_in, check_out: record.check_out, status: record.status, notes: record.notes, corrected_by: context.userId, correction_reason: record.correction_reason ?? null, updated_at: new Date().toISOString() };
     const { data: saved, error } = await context.supabase.from("attendance_records").upsert(payload, { onConflict: "employee_id,work_date" }).select("id").single();
     if (error) throw new Error("Could not save this attendance record");
@@ -195,6 +201,9 @@ export const createLeaveRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ companyId: companyIdSchema, request: leaveSchema }))
   .handler(async ({ data, context }) => {
+    await assertEmployeeInCompany(context, data.companyId, data.request.employee_id);
+    const { data: leaveType, error: typeError } = await context.supabase.from("leave_types").select("id").eq("id", data.request.leave_type_id).eq("company_id", data.companyId).maybeSingle();
+    if (typeError || !leaveType) throw new Error("Selected leave type is not available in this company");
     const { data: request, error } = await context.supabase.from("leave_requests").insert({ ...data.request, company_id: data.companyId, status: "pending" }).select("id").single();
     if (error) throw new Error("Could not submit this leave request");
     await recordAudit(context, data.companyId, "leave.requested", "leave_request", request.id, { start_date: data.request.start_date, end_date: data.request.end_date });
@@ -205,15 +214,15 @@ export const reviewLeaveRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ companyId: companyIdSchema, requestId: z.string().uuid(), status: z.enum(["approved", "rejected"]), note: z.string().trim().max(500) }))
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase.from("leave_requests").update({ status: data.status, review_note: data.note || null, reviewed_by: context.userId, reviewed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", data.requestId).eq("company_id", data.companyId).eq("status", "pending");
-    if (error) throw new Error("Could not review this leave request");
+    const { data: reviewed, error } = await context.supabase.from("leave_requests").update({ status: data.status, review_note: data.note || null, reviewed_by: context.userId, reviewed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", data.requestId).eq("company_id", data.companyId).eq("status", "pending").select("id").maybeSingle();
+    if (error || !reviewed) throw new Error("Could not review this leave request");
     await recordAudit(context, data.companyId, `leave.${data.status}`, "leave_request", data.requestId, { note: data.note });
     return { success: true };
   });
 
 export const generatePayrollEstimate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ companyId: companyIdSchema, month: z.string().regex(/^\d{4}-\d{2}$/) }))
+  .inputValidator(z.object({ companyId: companyIdSchema, month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
     const monthStart = `${data.month}-01`;
@@ -223,15 +232,20 @@ export const generatePayrollEstimate = createServerFn({ method: "POST" })
     ]);
     if (employeesError || typesError) throw new Error("Could not prepare this payroll estimate");
     if (!employees?.length) throw new Error("Add at least one active employee before preparing payroll");
-    const { data: period, error: periodError } = await db.from("payroll_periods").upsert({ company_id: data.companyId, period_month: monthStart, status: "draft", created_by: context.userId, notes: "Estimate only. Not tax-compliant payroll or bank payment processing.", updated_at: new Date().toISOString() }, { onConflict: "company_id,period_month" }).select("id").single();
+    const { data: period, error: periodError } = await db.from("payroll_periods").upsert({ company_id: data.companyId, period_month: monthStart, created_by: context.userId, notes: "Estimate only. Not tax-compliant payroll or bank payment processing.", updated_at: new Date().toISOString() }, { onConflict: "company_id,period_month" }).select("id").single();
     if (periodError) throw new Error("Could not create this payroll period");
     const unpaidTypeIds = (leaveTypes ?? []).map((type) => type.id);
-    const { data: unpaidLeave } = unpaidTypeIds.length ? await db.from("leave_requests").select("employee_id, days").eq("company_id", data.companyId).eq("status", "approved").in("leave_type_id", unpaidTypeIds).gte("start_date", monthStart).lte("start_date", `${data.month}-31`).limit(1000) : { data: [] };
+    const { data: unpaidLeave, error: unpaidLeaveError } = unpaidTypeIds.length ? await db.from("leave_requests").select("employee_id, days").eq("company_id", data.companyId).eq("status", "approved").in("leave_type_id", unpaidTypeIds).gte("start_date", monthStart).lte("start_date", payrollMonthEnd(data.month)).limit(1000) : { data: [], error: null };
+    if (unpaidLeaveError) throw new Error("Could not load unpaid leave for this estimate");
+    const { data: previousItems, error: previousItemsError } = await db.from("payroll_items").select("employee_id, deductions").eq("company_id", data.companyId).eq("payroll_period_id", period.id).limit(500);
+    if (previousItemsError) throw new Error("Could not load the previous estimate");
+    const previousDeductions = (previousItems ?? []).map((item) => ({ employee_id: item.employee_id, deductions: Number(item.deductions) }));
     const items = employees.map((employee) => {
       const unpaidLeaveDays = (unpaidLeave ?? []).filter((leave) => leave.employee_id === employee.id).reduce((sum, leave) => sum + Number(leave.days), 0);
       const baseSalary = Number(employee.base_salary);
       const allowances = Number(employee.allowances);
-      return { company_id: data.companyId, payroll_period_id: period.id, employee_id: employee.id, base_salary: baseSalary, allowances, deductions: 0, unpaid_leave_days: unpaidLeaveDays, net_estimate: calculatePayrollEstimate({ baseSalary, allowances, deductions: 0, unpaidLeaveDays }), updated_at: new Date().toISOString() };
+      const deductions = existingPayrollDeductions(previousDeductions, employee.id);
+      return { company_id: data.companyId, payroll_period_id: period.id, employee_id: employee.id, base_salary: baseSalary, allowances, deductions, unpaid_leave_days: unpaidLeaveDays, net_estimate: calculatePayrollEstimate({ baseSalary, allowances, deductions, unpaidLeaveDays }), updated_at: new Date().toISOString() };
     });
     const { error: itemsError } = await db.from("payroll_items").upsert(items, { onConflict: "payroll_period_id,employee_id" });
     if (itemsError) throw new Error("Could not save payroll items");
@@ -243,8 +257,8 @@ export const updateCompanySettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ companyId: companyIdSchema, company: z.object({ name: z.string().trim().min(2).max(120).optional(), name_ar: z.string().trim().max(120).nullable().optional(), industry: z.string().trim().max(80).optional(), country: z.string().length(2).optional(), timezone: z.string().max(80).optional(), currency: z.string().length(3).optional(), workday_start: z.string().max(8).optional(), workday_end: z.string().max(8).optional() }) }))
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase.from("companies").update({ ...omitUndefined(data.company), updated_at: new Date().toISOString() }).eq("id", data.companyId);
-    if (error) throw new Error("Could not update company settings");
+    const { data: updated, error } = await context.supabase.from("companies").update({ ...omitUndefined(data.company), updated_at: new Date().toISOString() }).eq("id", data.companyId).select("id").maybeSingle();
+    if (error || !updated) throw new Error("Could not update company settings");
     await recordAudit(context, data.companyId, "company.updated", "company", data.companyId, { fields: Object.keys(data.company) });
     return { success: true };
   });
