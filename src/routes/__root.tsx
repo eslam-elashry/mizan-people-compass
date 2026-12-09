@@ -13,6 +13,8 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { supabase } from "@/integrations/supabase/client";
+import { isRecoveryHash } from "@/lib/access-flow";
+import { clearRecoveryRequest, markRecoveryRequested, resetAuthenticatedState } from "@/lib/auth-state";
 
 function NotFoundComponent() {
   return (
@@ -124,16 +126,23 @@ function RootComponent() {
   const router = useRouter();
 
   useEffect(() => {
+    if (isRecoveryHash(window.location.hash)) markRecoveryRequested();
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        markRecoveryRequested();
+        // Leave the provider's auth lock before navigation or session reads.
+        queueMicrotask(() => { void router.navigate({ to: "/reset-password", replace: true }); });
+        return;
+      }
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       if (event === "SIGNED_OUT") {
-        queryClient.removeQueries({ queryKey: ["workspace"] });
-        queryClient.removeQueries({ queryKey: ["my-companies"] });
-        queryClient.setQueryData(["auth-user"], null);
+        clearRecoveryRequest();
+        void queryClient.cancelQueries();
+        resetAuthenticatedState(queryClient);
       } else {
-        void queryClient.invalidateQueries();
+        queueMicrotask(() => { void queryClient.invalidateQueries(); });
       }
-      void router.invalidate();
+      queueMicrotask(() => { void router.invalidate(); });
     });
     return () => subscription.unsubscribe();
   }, [queryClient, router]);

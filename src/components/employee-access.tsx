@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { getMyCompanies, setupCompany } from "@/lib/workspace.functions";
 import { useI18n } from "@/lib/i18n";
 import { readStoredCompanyId, resolveCompanySelection, storeCompanyId } from "@/lib/access-flow";
+import { endAuthenticatedSession } from "@/lib/auth-state";
 import { Brand } from "./brand";
 import { ErrorState, Field, LoadingState } from "./common";
 import { DemoWorkspaceProvider, LiveWorkspaceProvider } from "./workspace-provider";
@@ -29,7 +30,7 @@ const accessCopy = {
     forgotPassword: "نسيت كلمة المرور؟",
     sendRecovery: "إرسال رابط الاستعادة",
     recoverySentTitle: "تحقق من بريدك الإلكتروني",
-    recoverySentBody: "إذا كان الحساب موجوداً، فستصلك رسالة تحتوي على رابط الاستعادة.",
+    recoverySentBody: "تم قبول طلب الاستعادة. إذا كان الحساب موجوداً، فتحقق من بريدك ومجلد الرسائل غير المرغوب فيها. لا يمكننا تأكيد وصول الرسالة هنا.",
     signIn: "تسجيل الدخول",
     signUp: "إنشاء حساب",
     noAccount: "ليس لديك حساب؟",
@@ -74,7 +75,7 @@ const accessCopy = {
     forgotPassword: "Forgot your password?",
     sendRecovery: "Send recovery link",
     recoverySentTitle: "Check your email",
-    recoverySentBody: "If the account exists, you’ll receive an email with a recovery link.",
+    recoverySentBody: "Your recovery request was accepted. If the account exists, check your inbox and spam folder. We cannot confirm delivery here.",
     signIn: "Sign in",
     signUp: "Create account",
     noAccount: "Don’t have an account?",
@@ -306,6 +307,8 @@ function AuthenticatedEntry({ userId, onOpenDemo }: { userId: string; onOpenDemo
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [companyId, setCompanyId] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
   const companiesQuery = useQuery({ queryKey: ["my-companies", userId], queryFn: () => getMyCompanies(), retry: 1 });
 
   useEffect(() => {
@@ -320,17 +323,26 @@ function AuthenticatedEntry({ userId, onOpenDemo }: { userId: string; onOpenDemo
   }
 
   async function signOut() {
-    await queryClient.cancelQueries();
-    queryClient.clear();
-    const { error } = await supabase.auth.signOut();
-    if (error) throw error;
+    await endAuthenticatedSession(queryClient, userId, () => supabase.auth.signOut());
+    setCompanyId(null);
     await navigate({ to: "/", replace: true });
+  }
+
+  async function signOutFromSetup() {
+    if (signingOut) return;
+    setSigningOut(true);
+    setSignOutFailed(false);
+    try { await signOut(); }
+    catch { setSignOutFailed(true); }
+    finally { setSigningOut(false); }
   }
 
   if (companiesQuery.isLoading) return <AccessShell><LoadingState /></AccessShell>;
   if (companiesQuery.error) return <DemoFallback onOpenDemo={onOpenDemo} message={c.connectionError} retry={() => { void companiesQuery.refetch(); }} />;
   const companies = companiesQuery.data ?? [];
-  if (!companies.length) return <AccessShell accountAction={<Button variant="ghost" onClick={() => { void signOut(); }}><LogOut />{c.signOut}</Button>}><CompanySetup onCreated={async (id) => {
+  if (!companies.length) return <AccessShell accountAction={<Button variant="ghost" disabled={signingOut} onClick={() => { void signOutFromSetup(); }}><LogOut />{c.signOut}</Button>}>
+    {signOutFailed && <p role="alert" className="mb-4 text-center text-sm text-destructive">{c.signOutError}</p>}
+    <CompanySetup onCreated={async (id) => {
     const result = await companiesQuery.refetch();
     if (result.error) throw result.error;
     selectCompany(id);
@@ -359,7 +371,7 @@ function AuthenticatedRoot({ onOpenDemo }: { onOpenDemo: () => void }) {
   if (authQuery.isLoading) return <AccessShell><LoadingState /></AccessShell>;
   if (authQuery.error) return <DemoFallback onOpenDemo={onOpenDemo} message={c.connectionError} retry={() => { void authQuery.refetch(); }} />;
   if (!authQuery.data) return <AuthPanel onOpenDemo={onOpenDemo} />;
-  return <AuthenticatedEntry userId={authQuery.data.id} onOpenDemo={onOpenDemo} />;
+  return <AuthenticatedEntry key={authQuery.data.id} userId={authQuery.data.id} onOpenDemo={onOpenDemo} />;
 }
 
 export function EmployeeAccess() {

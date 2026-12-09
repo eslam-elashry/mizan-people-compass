@@ -33,3 +33,5 @@ use the editor.
 - The root employee screen is public SSR with client-side authentication; live records use the authenticated workspace provider, while fictional records appear only after an explicit demo choice.
 - Keep demo employee validation and filtering in the browser-safe employee-demo utility so the shared form and focused rule tests use the same logic.
 - Employee creation and editing remain owner/admin operations; manager and employee screens are read-only to match database policies.
+- Logout must cancel pending reads, remove company selection and private caches, and write null to the existing auth query rather than clearing its observer; otherwise the public root can retain a stale signed-in screen.
+- Recovery intent is transient and paired with provider-validated getUser(); the provider consumes recovery fragments before the reset screen mounts.

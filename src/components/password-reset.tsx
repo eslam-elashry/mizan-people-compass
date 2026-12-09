@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { CheckCircle2, KeyRound } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { isRecoveryHash } from "@/lib/access-flow";
+import { clearRecoveryRequest, hasRecoveryRequest, markRecoveryRequested } from "@/lib/auth-state";
 import { useI18n } from "@/lib/i18n";
 import { AccessShell } from "./employee-access";
 import { Field, LoadingState } from "./common";
@@ -57,13 +58,13 @@ export function PasswordReset() {
   useEffect(() => {
     let active = true;
     async function verifyRecoverySession() {
-      if (!isRecoveryHash(window.location.hash)) {
+      if (isRecoveryHash(window.location.hash)) markRecoveryRequested();
+      try {
+        const { data, error: sessionError } = await supabase.auth.getUser();
+        if (active) setStatus(sessionError || !data.user || !hasRecoveryRequest() ? "invalid" : "ready");
+      } catch {
         if (active) setStatus("invalid");
-        return;
       }
-      const { data, error: sessionError } = await supabase.auth.getSession();
-      if (!active) return;
-      setStatus(sessionError || !data.session ? "invalid" : "ready");
     }
     void verifyRecoverySession();
     return () => { active = false; };
@@ -80,15 +81,17 @@ export function PasswordReset() {
     }
     setBusy(true);
     setError(null);
-    const { error: updateError } = await supabase.auth.updateUser({ password });
-    if (updateError) {
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({ password });
+      if (updateError) throw updateError;
+      clearRecoveryRequest();
+      window.history.replaceState(null, "", window.location.pathname);
+      setStatus("success");
+    } catch {
       setError(c.error);
+    } finally {
       setBusy(false);
-      return;
     }
-    window.history.replaceState(null, "", window.location.pathname);
-    setStatus("success");
-    setBusy(false);
   }
 
   if (status === "checking") return <AccessShell><LoadingState /></AccessShell>;

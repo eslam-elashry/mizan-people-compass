@@ -1,6 +1,10 @@
 # Mizan HR MVP roadmap
 
-## Current increment: reliable account and company access
+## Current increment: logout and recovery repair
+- [ ] Verify logout from onboarding and a live workspace, including session removal, company-state reset, back, refresh, and another tab.
+- [ ] Verify login/recovery success and error states, explicit demo separation, tests and typecheck; document unverified email delivery.
+
+## Existing account and company access
 - [x] Replace the default demo flow with email authentication, company setup, and tenant-scoped employee records.
 - [x] Add employee editing, role-aware controls, and safe loading, empty, error, and refresh states.
 - [x] Keep fictional data available only through an explicit demo fallback.

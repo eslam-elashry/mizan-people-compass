@@ -26,3 +26,11 @@ export function storeCompanyId(userId: string, companyId: string): void {
     // Company selection still works for this session when storage is unavailable.
   }
 }
+
+export function clearStoredCompanyId(userId: string): void {
+  try {
+    window.localStorage.removeItem(`${activeCompanyPrefix}${userId}`);
+  } catch {
+    // The mounted workspace still resets when browser storage is unavailable.
+  }
+}
