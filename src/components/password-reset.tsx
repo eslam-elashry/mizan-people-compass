@@ -67,7 +67,7 @@ export function PasswordReset() {
       }
     }
     void verifyRecoverySession();
-    return () => { active = false; };
+    return () => { active = false; clearRecoveryRequest(); };
   }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -111,7 +111,7 @@ export function PasswordReset() {
       <h1 className="text-2xl font-bold">{c.title}</h1>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">{c.description}</p>
       <form className="mt-6 space-y-4" onSubmit={submit}>
-        <Field label={c.password} hint={c.hint}><Input name="password" type="password" autoComplete="new-password" required minLength={8} dir="ltr" /></Field>
+        <Field label={c.password} hint={c.hint}><Input name="password" aria-label={c.password} type="password" autoComplete="new-password" required minLength={8} dir="ltr" /></Field>
         <Field label={c.confirm}><Input name="confirmPassword" type="password" autoComplete="new-password" required minLength={8} dir="ltr" /></Field>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <Button type="submit" className="w-full" disabled={busy}>{busy ? c.saving : c.submit}</Button>

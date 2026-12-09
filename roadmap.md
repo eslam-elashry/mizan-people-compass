@@ -1,8 +1,10 @@
 # Mizan HR MVP roadmap
 
 ## Current increment: logout and recovery repair
-- [ ] Verify logout from onboarding and a live workspace, including session removal, company-state reset, back, refresh, and another tab.
-- [ ] Verify login/recovery success and error states, explicit demo separation, tests and typecheck; document unverified email delivery.
+- [x] Verify logout from onboarding and a live workspace, including session removal, company-state reset, back, refresh, and another tab.
+- [x] Verify invalid-login/recovery error states, recovery request success UI with mocked responses, explicit demo separation, regression tests and preview typecheck.
+- [ ] Verify actual password-reset completion and successful password login: provider password update returned HTTP 500; auth logs report request panics. Requires provider health and a genuine recovery link; email delivery is unverified.
+- [ ] Remove the fictional company created by this turn's browser check, using its exact ID saved in `/tmp/browser/mizan-auth-repair/created-company.json`.
 
 ## Existing account and company access
 - [x] Replace the default demo flow with email authentication, company setup, and tenant-scoped employee records.

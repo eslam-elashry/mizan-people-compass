@@ -211,7 +211,7 @@ function AuthPanel({ onOpenDemo }: { onOpenDemo: () => void }) {
       <form className="mt-6 space-y-4" onSubmit={submit}>
         {mode === "signUp" && <Field label={c.fullName}><Input name="fullName" autoComplete="name" required minLength={2} maxLength={120} /></Field>}
         <Field label={c.email}><Input name="email" type="email" autoComplete="email" required dir="ltr" /></Field>
-        {mode !== "recovery" && <Field label={c.password} {...(mode === "signUp" ? { hint: c.passwordHint } : {})}><Input name="password" type="password" autoComplete={mode === "signIn" ? "current-password" : "new-password"} required minLength={mode === "signUp" ? 8 : 1} dir="ltr" /></Field>}
+        {mode !== "recovery" && <Field label={c.password} {...(mode === "signUp" ? { hint: c.passwordHint } : {})}><Input name="password" aria-label={c.password} type="password" autoComplete={mode === "signIn" ? "current-password" : "new-password"} required minLength={mode === "signUp" ? 8 : 1} dir="ltr" /></Field>}
         {error && <p role="alert" className="text-sm text-destructive">{c.authError}</p>}
         <Button type="submit" className="w-full" disabled={busy}>{busy ? c.working : submitLabel}</Button>
       </form>
