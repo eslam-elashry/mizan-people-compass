@@ -4,7 +4,7 @@
 - [x] Verify logout from onboarding and a live workspace, including session removal, company-state reset, back, refresh, and another tab.
 - [x] Verify invalid-login/recovery error states, recovery request success UI with mocked responses, explicit demo separation, regression tests and preview typecheck.
 - [ ] Verify actual password-reset completion and successful password login: provider password update returned HTTP 500; auth logs report request panics. Requires provider health and a genuine recovery link; email delivery is unverified.
-- [ ] Remove the fictional company created by this turn's browser check, using its exact ID saved in `/tmp/browser/mizan-auth-repair/created-company.json`.
+- [x] Remove the owner-approved browser-test company `Agent Test 677d8352` (`574e20b4-0d62-48c4-b9f3-cbdd1a86e5b0`) after verifying creation metadata and dependencies; verify all 10 attributable rows are absent and unrelated totals unchanged.
 
 ## Existing account and company access
 - [x] Replace the default demo flow with email authentication, company setup, and tenant-scoped employee records.
