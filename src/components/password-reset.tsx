@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { CheckCircle2, KeyRound } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { isRecoveryHash } from "@/lib/access-flow";
-import { clearRecoveryRequest, hasRecoveryRequest, markRecoveryRequested } from "@/lib/auth-state";
+import { classifyPasswordUpdateError, clearRecoveryRequest, hasRecoveryRequest, markRecoveryRequested } from "@/lib/auth-state";
 import { useI18n } from "@/lib/i18n";
 import { AccessShell } from "./employee-access";
 import { Field, LoadingState } from "./common";
@@ -16,11 +16,14 @@ const resetCopy = {
     description: "استخدم رابط الاستعادة الذي وصلك بالبريد، ثم أدخل كلمة مرور جديدة.",
     password: "كلمة المرور الجديدة",
     confirm: "تأكيد كلمة المرور",
-    hint: "8 أحرف على الأقل",
+    hint: "8 أحرف على الأقل، وتجنب كلمات المرور الشائعة",
     submit: "حفظ كلمة المرور الجديدة",
     saving: "جارٍ حفظ كلمة المرور…",
     mismatch: "كلمتا المرور غير متطابقتين.",
-    error: "تعذر تحديث كلمة المرور. اطلب رابطاً جديداً وحاول مرة أخرى.",
+    weak: "كلمة المرور هذه شائعة وسهلة التخمين. اختر كلمة مرور مختلفة وأقوى.",
+    same: "كلمة المرور الجديدة يجب أن تختلف عن كلمة المرور الحالية.",
+    session: "انتهت صلاحية جلسة الاستعادة. اطلب رابطاً جديداً من صفحة تسجيل الدخول.",
+    provider: "تعذر تحديث كلمة المرور الآن. لم يتم حفظ أي تغيير؛ حاول مرة أخرى بعد قليل.",
     invalidTitle: "رابط الاستعادة غير صالح",
     invalidBody: "اطلب رابط استعادة جديداً من صفحة تسجيل الدخول.",
     back: "العودة لتسجيل الدخول",
@@ -33,11 +36,14 @@ const resetCopy = {
     description: "Use the recovery link from your email, then enter a new password.",
     password: "New password",
     confirm: "Confirm password",
-    hint: "At least 8 characters",
+    hint: "At least 8 characters; avoid common passwords",
     submit: "Save new password",
     saving: "Saving your password…",
     mismatch: "The passwords do not match.",
-    error: "We couldn’t update your password. Request a new link and try again.",
+    weak: "This password is common and easy to guess. Choose a different, stronger password.",
+    same: "Your new password must be different from your current password.",
+    session: "Your recovery session has expired. Request a new link from the sign-in page.",
+    provider: "We couldn’t update your password right now. Nothing was saved; try again shortly.",
     invalidTitle: "This recovery link isn’t valid",
     invalidBody: "Request a new recovery link from the sign-in page.",
     back: "Back to sign in",
@@ -87,8 +93,8 @@ export function PasswordReset() {
       clearRecoveryRequest();
       window.history.replaceState(null, "", window.location.pathname);
       setStatus("success");
-    } catch {
-      setError(c.error);
+    } catch (updateFailure) {
+      setError(c[classifyPasswordUpdateError(updateFailure)]);
     } finally {
       setBusy(false);
     }

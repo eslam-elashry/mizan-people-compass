@@ -28,3 +28,14 @@ let recoveryRequested = false;
 export function markRecoveryRequested(): void { recoveryRequested = true; }
 export function hasRecoveryRequest(): boolean { return recoveryRequested; }
 export function clearRecoveryRequest(): void { recoveryRequested = false; }
+// The provider rejects a password update for different reasons that need
+// different next steps; a single "request a new link" message sent users with
+// a rejected (weak) password in circles. Unknown failures stay "provider".
+export type PasswordUpdateFailure = "weak" | "same" | "session" | "provider";
+export function classifyPasswordUpdateError(error: unknown): PasswordUpdateFailure {
+  const e = (typeof error === "object" && error !== null ? error : {}) as { code?: unknown; name?: unknown; status?: unknown };
+  if (e.code === "weak_password" || e.name === "AuthWeakPasswordError") return "weak";
+  if (e.code === "same_password") return "same";
+  if (e.name === "AuthSessionMissingError" || e.code === "session_not_found" || e.code === "session_expired" || e.status === 401 || e.status === 403) return "session";
+  return "provider";
+}
